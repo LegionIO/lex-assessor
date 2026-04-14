@@ -5,11 +5,11 @@ RSpec.describe Legion::Extensions::Assessor::Helpers::Classifier do
     let(:work_item) do
       {
         work_item_id: 'test-uuid',
-        source: 'github',
-        source_ref: 'LegionIO/lex-exec#42',
-        title: 'Fix sandbox timeout on macOS',
-        description: 'The exec sandbox times out after 30s on macOS ARM64',
-        repo: { owner: 'LegionIO', name: 'lex-exec', language: 'ruby' }
+        source:       'github',
+        source_ref:   'LegionIO/lex-exec#42',
+        title:        'Fix sandbox timeout on macOS',
+        description:  'The exec sandbox times out after 30s on macOS ARM64',
+        repo:         { owner: 'LegionIO', name: 'lex-exec', language: 'ruby' }
       }
     end
 
@@ -42,7 +42,7 @@ RSpec.describe Legion::Extensions::Assessor::Helpers::Classifier do
 
     it 'includes required properties' do
       schema = described_class.classification_schema
-      expect(schema[:required]).to include(:priority, :complexity, :work_type, :estimated_difficulty)
+      expect(schema[:required]).to include('priority', 'complexity', 'work_type', 'estimated_difficulty')
     end
   end
 

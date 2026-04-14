@@ -68,13 +68,16 @@ unless defined?(Legion::Extensions::Helpers::Task)
   end
 end
 
-# Stub Legion::LLM::Prompt for testing
+# Stub Legion::LLM::Prompt for testing — mimics Pipeline::Response envelope
+PromptFakeResponse = Struct.new(:message)
+
 module Legion
   module LLM
     module Prompt
       def self.extract(_text, **kwargs) # rubocop:disable Lint/UnusedMethodArgument
-        { priority: :medium, complexity: :moderate_feature, work_type: :bug_fix,
-          language: :ruby, estimated_difficulty: 0.5 }
+        content = '{"priority":"medium","complexity":"moderate_feature","work_type":"bug_fix",' \
+                  '"language":"ruby","estimated_difficulty":0.5}'
+        PromptFakeResponse.new({ role: :assistant, content: content })
       end
 
       def self.dispatch(_text, **kwargs) # rubocop:disable Lint/UnusedMethodArgument

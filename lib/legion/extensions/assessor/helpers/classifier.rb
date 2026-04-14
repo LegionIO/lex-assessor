@@ -19,7 +19,7 @@ module Legion
               language:             { type: :string },
               estimated_difficulty: { type: :number, minimum: 0.0, maximum: 1.0 }
             },
-            required:   %i[priority complexity work_type estimated_difficulty]
+            required:   %w[priority complexity work_type estimated_difficulty]
           }.freeze
 
           def classify(work_item:)
@@ -42,7 +42,7 @@ module Legion
               }
             )
 
-            normalize_result(result)
+            normalize_result(json_parse(result.message[:content]))
           end
 
           def classification_schema
@@ -79,6 +79,10 @@ module Legion
           end
 
           private
+
+          def json_parse(content)
+            Legion::JSON.load(content) # rubocop:disable Legion/HelperMigration/DirectJson
+          end
 
           def normalize_result(result)
             {
