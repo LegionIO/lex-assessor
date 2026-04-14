@@ -1,0 +1,169 @@
+# frozen_string_literal: true
+
+module Legion
+  module Extensions
+    module Assessor
+      module Runners
+        module Assessor
+          extend self
+
+          def assess(results: nil, work_item: nil, args: nil, **)
+            results = json_load_string(results) if results.is_a?(String)
+            work_item ||= results&.dig(:work_item) || args&.dig(:work_item)
+            raise ArgumentError, "work_item is nil in #{__method__}" if work_item.nil?
+
+            fingerprint = Helpers::Dedup.fingerprint(
+              source:     work_item[:source],
+              source_ref: work_item[:source_ref],
+              title:      work_item[:title]
+            )
+
+            return { success: false, reason: :duplicate, work_item_id: work_item[:work_item_id] } unless Helpers::Dedup.claim!(fingerprint: fingerprint)
+
+            classification   = Helpers::Classifier.classify(work_item: work_item)
+            template         = Helpers::ConfigTemplates.for_classification(complexity: classification[:complexity])
+            source_overrides = extract_source_overrides(work_item[:config])
+            merged_config    = Helpers::ConfigTemplates.merge_with_overrides(template: template, overrides: source_overrides)
+
+            work_item = work_item.merge(
+              config:                  work_item[:config].merge(merged_config).merge(
+                priority:             classification[:priority],
+                complexity:           classification[:complexity],
+                estimated_difficulty: classification[:estimated_difficulty]
+              ),
+              resolved_max_iterations: merged_config.dig(:implementation, :max_iterations) || 5,
+              pipeline:                work_item[:pipeline].merge(
+                stage: 'assessed',
+                trace: work_item[:pipeline][:trace] + [build_trace_entry]
+              )
+            )
+
+            { success: true, work_item: work_item }
+          end
+
+          def escalate(results: nil, work_item: nil, args: nil, **)
+            results = json_load_string(results) if results.is_a?(String)
+            work_item ||= results&.dig(:work_item) || args&.dig(:work_item)
+            raise ArgumentError, "work_item is nil in #{__method__}" if work_item.nil?
+
+            owner        = work_item.dig(:repo, :owner)
+            repo         = work_item.dig(:repo, :name)
+            issue_number = work_item[:source_ref].to_s.scan(/\d+/).last&.to_i
+
+            # Step 1: Label the GitHub issue as escalated
+            if defined?(Legion::Extensions::Github::Runners::Labels)
+              Legion::Extensions::Github::Runners::Labels.add_labels_to_issue(
+                owner: owner, repo: repo, issue_number: issue_number,
+                labels: ['fleet:escalated']
+              )
+            end
+
+            # Step 2: Post escalation comment
+            if defined?(Legion::Extensions::Github::Runners::Comments)
+              escalation_summary = build_escalation_summary(work_item)
+              Legion::Extensions::Github::Runners::Comments.create_issue_comment(
+                owner: owner, repo: repo, issue_number: issue_number,
+                body:  escalation_summary
+              )
+            end
+
+            # Step 3: Submit to ApprovalQueue for human review
+            if defined?(Legion::Extensions::Audit::Runners::ApprovalQueue)
+              work_item_for_queue = work_item.merge(
+                pipeline: work_item[:pipeline].merge(attempt: 0, resumed: true)
+              )
+              Legion::Extensions::Audit::Runners::ApprovalQueue.submit(
+                approval_type:      'fleet.escalation',
+                payload:            { work_item: work_item_for_queue },
+                requester_id:       'fleet:assessor',
+                resume_routing_key: 'lex.developer.runners.developer.incorporate_feedback',
+                resume_exchange:    'lex.developer'
+              )
+            end
+
+            # Step 4: Clear dedup cache key
+            fingerprint = Helpers::Dedup.fingerprint(
+              source:     work_item[:source],
+              source_ref: work_item[:source_ref],
+              title:      work_item[:title]
+            )
+            Helpers::Dedup.release!(fingerprint: fingerprint)
+
+            # Step 5: Clear Redis refs (payload, context, worktree)
+            cleanup_redis_refs(work_item[:work_item_id])
+
+            # Step 6: Return escalated work item
+            work_item = work_item.merge(
+              pipeline: work_item[:pipeline].merge(
+                stage: 'escalated',
+                trace: work_item[:pipeline][:trace] + [build_trace_entry(stage: 'escalation')]
+              )
+            )
+
+            { success: true, work_item: work_item }
+          end
+
+          private
+
+          def json_load_string(str)
+            Legion::JSON.load(str) # rubocop:disable Legion/HelperMigration/DirectJson
+          end
+
+          def extract_source_overrides(config)
+            return nil if config.nil?
+
+            overrides = {}
+            %i[planning implementation validation feedback workspace context tracing safety selection escalation].each do |key|
+              overrides[key] = config[key] if config[key].is_a?(Hash) && !config[key].values.all?(&:nil?)
+            end
+            overrides.empty? ? nil : overrides
+          end
+
+          def build_trace_entry(stage: 'assessor')
+            {
+              stage:        stage,
+              node:         node_name,
+              started_at:   ::Time.now.utc.iso8601,
+              completed_at: ::Time.now.utc.iso8601,
+              token_usage:  nil
+            }
+          end
+
+          def build_escalation_summary(work_item)
+            attempt  = work_item.dig(:pipeline, :attempt) || 0
+            review   = work_item.dig(:pipeline, :review_result) || {}
+            feedback = Array(work_item.dig(:pipeline, :feedback_history))
+
+            <<~SUMMARY
+              ## Fleet Pipeline -- Escalation
+
+              **Work Item**: #{work_item[:work_item_id]}
+              **Title**: #{work_item[:title]}
+              **Attempts**: #{attempt}
+              **Last Verdict**: #{review[:verdict] || 'N/A'}
+
+              ### Feedback History
+              #{feedback.map { |f| "- Round #{f[:round]}: #{Array(f[:issues]).join(', ')}" }.join("\n")}
+
+              This work item has been escalated for human review after exceeding the maximum iteration count.
+            SUMMARY
+          end
+
+          def cleanup_redis_refs(work_item_id)
+            cache_delete("fleet:payload:#{work_item_id}")
+            cache_delete("fleet:context:#{work_item_id}")
+            cache_delete("fleet:worktree:#{work_item_id}")
+          end
+
+          def cache_delete(key)
+            Legion::Cache.delete(key) # rubocop:disable Legion/HelperMigration/DirectCache
+          end
+
+          def node_name
+            Legion::Settings.dig(:node, :name) || 'unknown'
+          end
+        end
+      end
+    end
+  end
+end
