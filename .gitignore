@@ -3,3 +3,4 @@ coverage/
 tmp/
 .rspec_status
 *.gem
+Gemfile.lock
