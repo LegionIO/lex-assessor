@@ -73,7 +73,7 @@ module Legion
   module LLM
     module Prompt
       def self.extract(_text, **kwargs) # rubocop:disable Lint/UnusedMethodArgument
-        { priority: :medium, complexity: :moderate, work_type: :bug_fix,
+        { priority: :medium, complexity: :moderate_feature, work_type: :bug_fix,
           language: :ruby, estimated_difficulty: 0.5 }
       end
 

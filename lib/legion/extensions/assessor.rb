@@ -3,6 +3,7 @@
 require 'legion/extensions/assessor/version'
 require_relative 'assessor/helpers/config_templates'
 require_relative 'assessor/helpers/dedup'
+require_relative 'assessor/helpers/classifier'
 
 module Legion
   module Extensions
