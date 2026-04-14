@@ -46,40 +46,7 @@ module Legion
             work_item ||= results&.dig(:work_item) || args&.dig(:work_item)
             raise ArgumentError, "work_item is nil in #{__method__}" if work_item.nil?
 
-            owner        = work_item.dig(:repo, :owner)
-            repo         = work_item.dig(:repo, :name)
-            issue_number = work_item[:source_ref].to_s.scan(/\d+/).last&.to_i
-
-            # Step 1: Label the GitHub issue as escalated
-            if defined?(Legion::Extensions::Github::Runners::Labels)
-              Legion::Extensions::Github::Runners::Labels.add_labels_to_issue(
-                owner: owner, repo: repo, issue_number: issue_number,
-                labels: ['fleet:escalated']
-              )
-            end
-
-            # Step 2: Post escalation comment
-            if defined?(Legion::Extensions::Github::Runners::Comments)
-              escalation_summary = build_escalation_summary(work_item)
-              Legion::Extensions::Github::Runners::Comments.create_issue_comment(
-                owner: owner, repo: repo, issue_number: issue_number,
-                body:  escalation_summary
-              )
-            end
-
-            # Step 3: Submit to ApprovalQueue for human review
-            if defined?(Legion::Extensions::Audit::Runners::ApprovalQueue)
-              work_item_for_queue = work_item.merge(
-                pipeline: work_item[:pipeline].merge(attempt: 0, resumed: true)
-              )
-              Legion::Extensions::Audit::Runners::ApprovalQueue.submit(
-                approval_type:      'fleet.escalation',
-                payload:            { work_item: work_item_for_queue },
-                requester_id:       'fleet:assessor',
-                resume_routing_key: 'lex.developer.runners.developer.incorporate_feedback',
-                resume_exchange:    'lex.developer'
-              )
-            end
+            notify_external_systems(work_item)
 
             # Step 4: Clear dedup cache key
             fingerprint = Helpers::Dedup.fingerprint(
@@ -127,6 +94,45 @@ module Legion
               completed_at: ::Time.now.utc.iso8601,
               token_usage:  nil
             }
+          end
+
+          def notify_external_systems(work_item)
+            owner        = work_item.dig(:repo, :owner)
+            repo         = work_item.dig(:repo, :name)
+            issue_number = work_item[:source_ref].to_s.scan(/\d+/).last&.to_i
+
+            if defined?(Legion::Extensions::Github::Runners::Labels)
+              Legion::Extensions::Github::Runners::Labels.add_labels_to_issue(
+                owner: owner, repo: repo, issue_number: issue_number, labels: ['fleet:escalated']
+              )
+            else
+              Legion::Logging.warn('fleet:assessor: lex-github not loaded; skipping issue label') # rubocop:disable Legion/HelperMigration/DirectLogging
+            end
+
+            if defined?(Legion::Extensions::Github::Runners::Comments)
+              Legion::Extensions::Github::Runners::Comments.create_issue_comment(
+                owner: owner, repo: repo, issue_number: issue_number,
+                body:  build_escalation_summary(work_item)
+              )
+            else
+              Legion::Logging.warn('fleet:assessor: lex-github not loaded; skipping escalation comment') # rubocop:disable Legion/HelperMigration/DirectLogging
+            end
+
+            submit_to_approval_queue(work_item)
+          end
+
+          def submit_to_approval_queue(work_item)
+            if defined?(Legion::Extensions::Audit::Runners::ApprovalQueue)
+              Legion::Extensions::Audit::Runners::ApprovalQueue.submit(
+                approval_type:      'fleet.escalation',
+                payload:            { work_item: work_item.merge(pipeline: work_item[:pipeline].merge(attempt: 0, resumed: true)) },
+                requester_id:       'fleet:assessor',
+                resume_routing_key: 'lex.developer.runners.developer.incorporate_feedback',
+                resume_exchange:    'lex.developer'
+              )
+            else
+              Legion::Logging.warn('fleet:assessor: lex-audit not loaded; skipping ApprovalQueue submission') # rubocop:disable Legion/HelperMigration/DirectLogging
+            end
           end
 
           def build_escalation_summary(work_item)
