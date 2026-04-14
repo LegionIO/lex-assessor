@@ -13,7 +13,7 @@ module Legion
     def self.get(key) = @mutex.synchronize { @store[key] }
     def self.set(key, value, **) = @mutex.synchronize { @store = @store.merge(key => value) }
 
-    def self.set_nx(key, value, _ttl: 3600)
+    def self.set_nx(key, value, ttl: 3600) # rubocop:disable Lint/UnusedMethodArgument
       @mutex.synchronize do
         return false if @store.key?(key)
 
