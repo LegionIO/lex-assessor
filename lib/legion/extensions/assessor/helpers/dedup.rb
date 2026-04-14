@@ -7,7 +7,7 @@ module Legion
     module Assessor
       module Helpers
         module Dedup
-          module_function
+          extend self
 
           CACHE_PREFIX = 'fleet:active:'
 
@@ -20,11 +20,11 @@ module Legion
           end
 
           def default_ttl
-            Legion::Settings.dig(:fleet, :cache, :dedup_ttl_seconds) || 86_400
+            Legion::Settings.dig(:fleet, :cache, :dedup_ttl_seconds)&.to_i || 86_400
           end
 
           def claim!(fingerprint:, ttl: default_ttl)
-            Legion::Cache.set_nx(cache_key(fingerprint), '1', ttl: ttl)
+            cache_set_nx(cache_key(fingerprint), '1', ttl: ttl)
           end
 
           def release!(fingerprint:)
@@ -35,8 +35,14 @@ module Legion
             "#{CACHE_PREFIX}#{fingerprint}"
           end
 
+          private
+
           def cache_get(key)
             Legion::Cache.get(key) # rubocop:disable Legion/HelperMigration/DirectCache
+          end
+
+          def cache_set_nx(key, value, ttl:)
+            Legion::Cache.set_nx(key, value, ttl: ttl)
           end
 
           def cache_delete(key)
