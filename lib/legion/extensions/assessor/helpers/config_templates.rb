@@ -9,41 +9,43 @@ module Legion
 
           TEMPLATES = {
             trivial_fix:         {
-              planning:       { enabled: false, solvers: 1, validators: 0, max_iterations: 1 },
-              implementation: { solvers: 1, validators: 0, max_iterations: 1, models: nil },
-              validation:     { enabled: false, run_tests: true, run_lint: true, security_scan: false, adversarial_review: false, reviewer_models: nil },
-              feedback:       { drain_enabled: false, max_drain_rounds: 1, summarize_after: 1 }
-            },
+              planning:       { enabled: false, solvers: 1, validators: 0, max_iterations: 1 }.freeze,
+              implementation: { solvers: 1, validators: 0, max_iterations: 1, models: nil }.freeze,
+              validation:     { enabled: false, run_tests: true, run_lint: true, security_scan: false, adversarial_review: false, reviewer_models: nil }.freeze,
+              feedback:       { drain_enabled: false, max_drain_rounds: 1, summarize_after: 1 }.freeze
+            }.freeze,
             simple_bug:          {
-              planning:       { enabled: false, solvers: 1, validators: 0, max_iterations: 1 },
-              implementation: { solvers: 1, validators: 1, max_iterations: 3, models: nil },
-              validation:     { enabled: true, run_tests: true, run_lint: true, security_scan: true, adversarial_review: true, reviewer_models: nil },
-              feedback:       { drain_enabled: true, max_drain_rounds: 2, summarize_after: 2 }
-            },
+              planning:       { enabled: false, solvers: 1, validators: 0, max_iterations: 1 }.freeze,
+              implementation: { solvers: 1, validators: 1, max_iterations: 3, models: nil }.freeze,
+              validation:     { enabled: true, run_tests: true, run_lint: true, security_scan: true, adversarial_review: true, reviewer_models: nil }.freeze,
+              feedback:       { drain_enabled: true, max_drain_rounds: 2, summarize_after: 2 }.freeze
+            }.freeze,
             moderate_feature:    {
-              planning:       { enabled: true, solvers: 1, validators: 1, max_iterations: 2 },
-              implementation: { solvers: 1, validators: 3, max_iterations: 5, models: nil },
-              validation:     { enabled: true, run_tests: true, run_lint: true, security_scan: true, adversarial_review: true, reviewer_models: nil },
-              feedback:       { drain_enabled: true, max_drain_rounds: 3, summarize_after: 2 }
-            },
+              planning:       { enabled: true, solvers: 1, validators: 1, max_iterations: 2 }.freeze,
+              implementation: { solvers: 1, validators: 3, max_iterations: 5, models: nil }.freeze,
+              validation:     { enabled: true, run_tests: true, run_lint: true, security_scan: true, adversarial_review: true, reviewer_models: nil }.freeze,
+              feedback:       { drain_enabled: true, max_drain_rounds: 3, summarize_after: 2 }.freeze
+            }.freeze,
             complex_feature:     {
-              planning:       { enabled: true, solvers: 2, validators: 2, max_iterations: 3 },
-              implementation: { solvers: 2, validators: 3, max_iterations: 8, models: nil },
-              validation:     { enabled: true, run_tests: true, run_lint: true, security_scan: true, adversarial_review: true, reviewer_models: nil },
-              feedback:       { drain_enabled: true, max_drain_rounds: 3, summarize_after: 2 }
-            },
+              planning:       { enabled: true, solvers: 2, validators: 2, max_iterations: 3 }.freeze,
+              implementation: { solvers: 2, validators: 3, max_iterations: 8, models: nil }.freeze,
+              validation:     { enabled: true, run_tests: true, run_lint: true, security_scan: true, adversarial_review: true, reviewer_models: nil }.freeze,
+              feedback:       { drain_enabled: true, max_drain_rounds: 3, summarize_after: 2 }.freeze
+            }.freeze,
             critical_production: {
-              planning:       { enabled: false, solvers: 1, validators: 0, max_iterations: 1 },
-              implementation: { solvers: 3, validators: 3, max_iterations: 10, models: nil },
-              validation:     { enabled: true, run_tests: true, run_lint: true, security_scan: true, adversarial_review: true, reviewer_models: nil },
-              feedback:       { drain_enabled: true, max_drain_rounds: 3, summarize_after: 2 }
-            },
+              # planning skipped intentionally: critical items need immediate action, not planning overhead
+              planning:       { enabled: false, solvers: 1, validators: 0, max_iterations: 1 }.freeze,
+              implementation: { solvers: 3, validators: 3, max_iterations: 10, models: nil }.freeze,
+              validation:     { enabled: true, run_tests: true, run_lint: true, security_scan: true, adversarial_review: true, reviewer_models: nil }.freeze,
+              feedback:       { drain_enabled: true, max_drain_rounds: 3, summarize_after: 2 }.freeze
+            }.freeze,
             background:          {
-              planning:       { enabled: false, solvers: 1, validators: 0, max_iterations: 1 },
-              implementation: { solvers: 1, validators: 0, max_iterations: 2, models: nil },
-              validation:     { enabled: false, run_tests: true, run_lint: true, security_scan: false, adversarial_review: false, reviewer_models: nil },
-              feedback:       { drain_enabled: false, max_drain_rounds: 1, summarize_after: 1 }
-            }
+              # validation.enabled=false is the gate; run_tests/run_lint pre-configured if re-enabled via override
+              planning:       { enabled: false, solvers: 1, validators: 0, max_iterations: 1 }.freeze,
+              implementation: { solvers: 1, validators: 0, max_iterations: 2, models: nil }.freeze,
+              validation:     { enabled: false, run_tests: true, run_lint: true, security_scan: false, adversarial_review: false, reviewer_models: nil }.freeze,
+              feedback:       { drain_enabled: false, max_drain_rounds: 1, summarize_after: 1 }.freeze
+            }.freeze
           }.freeze
 
           DEFAULT_TEMPLATE = :moderate_feature
@@ -55,7 +57,7 @@ module Legion
           end
 
           def merge_with_overrides(template:, overrides:)
-            return template if overrides.nil? || overrides.empty?
+            return deep_dup(template) if overrides.nil? || overrides.empty?
 
             deep_merge(template, overrides)
           end
