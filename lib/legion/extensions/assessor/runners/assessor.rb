@@ -5,6 +5,10 @@ module Legion
     module Assessor
       module Runners
         module Assessor
+          # ARCHITECTURE NOTE: This runner is part of the Fleet Pipeline.
+          # Routing is handled asynchronously via RMQ based on the pipeline[:stage] transition
+          # defined in FLEET_PIPELINE.md. This is a pure function; it does not call the next stage.
+          include Legion::Logging::Helper
           extend self
 
           def assess(results: nil, work_item: nil, args: nil, **)
@@ -12,18 +16,28 @@ module Legion
             work_item ||= results&.dig(:work_item) || args&.dig(:work_item)
             raise ArgumentError, "work_item is nil in #{__method__}" if work_item.nil?
 
+            log.info "[fleet:assessor] action=assess_start work_item_id=#{work_item[:work_item_id]}"
+
             fingerprint = Helpers::Dedup.fingerprint(
               source:     work_item[:source],
               source_ref: work_item[:source_ref],
               title:      work_item[:title]
             )
 
-            return { success: false, reason: :duplicate, work_item_id: work_item[:work_item_id] } unless Helpers::Dedup.claim!(fingerprint: fingerprint)
+            unless Helpers::Dedup.claim!(fingerprint: fingerprint)
+              log.warn "[fleet:assessor] action=dedup_rejected work_item_id=#{work_item[:work_item_id]} reason=duplicate"
+              return { success: false, reason: :duplicate, work_item_id: work_item[:work_item_id] }
+            end
+
+            log.info "[fleet:assessor] action=dedup_claimed work_item_id=#{work_item[:work_item_id]}"
 
             classification   = Helpers::Classifier.classify(work_item: work_item)
             template         = Helpers::ConfigTemplates.for_classification(complexity: classification[:complexity])
             source_overrides = extract_source_overrides(work_item[:config])
             merged_config    = Helpers::ConfigTemplates.merge_with_overrides(template: template, overrides: source_overrides)
+
+            log.info "[fleet:assessor] action=classified work_item_id=#{work_item[:work_item_id]} " \
+                     "complexity=#{classification[:complexity]} difficulty=#{classification[:estimated_difficulty]}"
 
             work_item = work_item.merge(
               config:                  work_item[:config].merge(merged_config).merge(
@@ -38,6 +52,7 @@ module Legion
               )
             )
 
+            log.info "[fleet:assessor] action=assess_complete work_item_id=#{work_item[:work_item_id]} stage=assessed"
             { success: true, work_item: work_item }
           end
 
@@ -45,6 +60,9 @@ module Legion
             results = json_load_string(results) if results.is_a?(String)
             work_item ||= results&.dig(:work_item) || args&.dig(:work_item)
             raise ArgumentError, "work_item is nil in #{__method__}" if work_item.nil?
+
+            attempt = work_item.dig(:pipeline, :attempt) || 0
+            log.info "[fleet:assessor] action=escalate_start work_item_id=#{work_item[:work_item_id]} attempt=#{attempt}"
 
             notify_external_systems(work_item)
 
@@ -67,6 +85,7 @@ module Legion
               )
             )
 
+            log.info "[fleet:assessor] action=escalate_complete work_item_id=#{work_item[:work_item_id]} stage=escalated"
             { success: true, work_item: work_item }
           end
 
