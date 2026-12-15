@@ -1,6 +1,5 @@
 # lex-assessor: Fleet Pipeline Intake
 
-**Level 3 Documentation**
 - **Parent**: `CLAUDE.md` (monorepo root)
 
 ## Purpose
